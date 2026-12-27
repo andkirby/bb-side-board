@@ -4,7 +4,7 @@ Your agent's open questions, the bugs it noticed and the work it deferred stop s
 
 - A **Side board** tab in every thread's side panel. Questions, Todos, Bugs, and Closed can each collapse, with their item counts always visible.
 - Ids that are easy to answer: reply `Q3 clerk` in chat, or `go` to accept every recommendation.
-- A header badge with the open count. It opens the panel when the agent adds something new.
+- A Side board shortcut in the thread header, with an indicator for open or blocking work. The panel also opens when the agent adds something new.
 
 ## How it works
 

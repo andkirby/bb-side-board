@@ -10,7 +10,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { MouseEvent } from "react";
 import { definePluginApp, useBbNavigate, useRealtime, useRpc } from "@get-bb/plugin-sdk/app";
 import type { PluginThreadHeaderActionProps, PluginThreadPanelProps } from "@get-bb/plugin-sdk/app";
-import { boardSections, type Item } from "./board";
+import { boardSections, counts, type Item } from "./board";
 import type { Board, rpcContract } from "./server";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
@@ -21,6 +21,13 @@ const PANEL_ACTION_ID = "board";
 const PANEL_TITLE = "Side board";
 /** Must match BOARD_CHANGED in server.ts (a type-only import cannot carry it). */
 const BOARD_CHANGED = "board-changed";
+
+// Match the original board palette with local text badges.
+const QUESTION_STATUS = {
+  answered: { label: "Answered", marker: "✅", fill: "bg-[#30a46c]" },
+  blocking: { label: "Blocking", marker: "⬜🔒", fill: "bg-[#e5484d]" },
+  open: { label: "Open", marker: "⬜", fill: "bg-[#f5a524]" },
+};
 
 /** One thread's board, refetched when the server announces a change to it. */
 function useBoard(threadId: string) {
@@ -63,20 +70,21 @@ function formatTime(iso: string | null): string | null {
 // Render board fields as text nodes so item content cannot create subresources.
 function QuestionItem({ item }: { item: Item }) {
   const done = item.status === "done";
-  const status = done ? "Answered" : item.blocking ? "Blocking" : "Open";
+  const status = done ? QUESTION_STATUS.answered : item.blocking ? QUESTION_STATUS.blocking : QUESTION_STATUS.open;
   return (
     <li className="space-y-1.5">
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-        <h3 className="text-xs font-semibold">
-          {item.id}{item.label ? ` · ${item.label}` : ""}
-        </h3>
-        <span className={cn("rounded bg-muted px-1.5 py-0.5 text-xs", item.blocking && !done && "text-destructive")}>
-          {status}
+      <h3 className="text-xs font-semibold">
+        <span aria-hidden="true">{status.marker} </span>
+        {item.id}{item.label ? ` · ${item.label}` : ""}
+      </h3>
+      <div className="flex items-start gap-2">
+        <span className={cn("shrink-0 rounded-sm px-1.5 py-0.5 text-xs font-medium text-black", status.fill)}>
+          {status.label}
         </span>
+        <p className="min-w-0 font-medium">{item.title}</p>
       </div>
-      <p className="font-medium">{item.title}</p>
       {done ? (
-        <p><strong>Answer:</strong> {item.resolution}</p>
+        <p><span aria-hidden="true">🟢 </span><strong>Answered:</strong> {item.resolution}</p>
       ) : (
         <>
           {item.detail ? (
@@ -85,10 +93,10 @@ function QuestionItem({ item }: { item: Item }) {
               <p className="mt-1 whitespace-pre-wrap">{item.detail}</p>
             </details>
           ) : null}
-          {item.recommendation ? <p><strong>Recommend:</strong> {item.recommendation}</p> : null}
+          {item.recommendation ? <p><span aria-hidden="true">🟢 </span><strong>Recommend:</strong> {item.recommendation}</p> : null}
           {item.alternatives.length > 0 ? (
             <ul className="list-disc space-y-0.5 pl-5 text-muted-foreground">
-              {item.alternatives.map((alternative, index) => <li key={index}>{alternative}</li>)}
+              {item.alternatives.map((alternative, index) => <li key={index}>Alt: {alternative}</li>)}
             </ul>
           ) : null}
         </>
@@ -145,11 +153,16 @@ function BoardPanel({ threadId }: PluginThreadPanelProps) {
       </div>
     );
   }
-  const openQuestions = board.items.some((item) => item.kind === "question" && item.status === "open");
+  const overview = counts(board);
   const updated = formatTime(board.touchedAt);
   return (
     <div key={threadId} className="flex min-w-0 flex-col gap-3">
-      {updated !== null ? <p className="text-xs text-muted-foreground">Updated {updated}</p> : null}
+      <p className="text-xs text-muted-foreground">
+        {overview.questions} open {overview.questions === 1 ? "question" : "questions"}
+        {overview.blocking > 0 ? ` (${overview.blocking} blocking)` : ""}
+        {` · ${overview.bugs} ${overview.bugs === 1 ? "bug" : "bugs"} · ${overview.todos} ${overview.todos === 1 ? "todo" : "todos"}`}
+        {updated !== null ? ` · Updated ${updated}` : ""}
+      </p>
       {sections.map(({ title, items, initiallyOpen }) => (
         <details
           key={title}
@@ -159,6 +172,7 @@ function BoardPanel({ threadId }: PluginThreadPanelProps) {
         >
           <summary className="flex min-h-10 cursor-pointer list-none items-center gap-2 rounded-md px-3 py-2 text-sm font-medium hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
             <Icon name="ChevronRight" aria-hidden="true" className="size-4 shrink-0 text-muted-foreground group-open:rotate-90" />
+            {title === "Closed" ? <Icon name="CircleCheck" aria-hidden="true" className="size-4 shrink-0 text-[#30a46c]" /> : null}
             {title} <span className="text-xs tabular-nums text-muted-foreground">({items.length})</span>
           </summary>
           <ul className="select-text space-y-2 border-t border-border px-3 py-2 text-sm [overflow-wrap:anywhere]">
@@ -168,7 +182,7 @@ function BoardPanel({ threadId }: PluginThreadPanelProps) {
           </ul>
         </details>
       ))}
-      {openQuestions ? (
+      {overview.questions > 0 ? (
         <p className="border-t border-border pt-3 text-xs text-muted-foreground">
           Answer in chat by id, e.g. <code>Q2 soft, Q3 clerk</code>, or <code>go</code> to take every
           recommendation.
@@ -209,18 +223,26 @@ function BoardBadge({ threadId, isCompactViewport }: PluginThreadHeaderActionPro
     if (newest !== null) openPanel();
   }, [board, newest, openPanel]);
 
-  if (board === null || open === 0) return null;
-  const label = `${open} open on the side board`;
+  const allClosed = open === 0 && newest !== null;
+  const status = blocking ? QUESTION_STATUS.blocking : open > 0 ? QUESTION_STATUS.open : allClosed ? QUESTION_STATUS.answered : null;
+  const label = open > 0
+    ? `${PANEL_TITLE}, ${open} open${blocking ? ", blocking" : ""}`
+    : allClosed ? `${PANEL_TITLE}, all items closed` : PANEL_TITLE;
   return (
     <Button
+      asChild
       variant="ghost"
       size={isCompactViewport ? "icon" : "sm"}
-      onClick={openPanel}
-      aria-label={label}
       className={cn(blocking && "text-destructive")}
     >
-      <Icon name="ListTodo" className="size-4" />
-      {isCompactViewport ? null : <span className="tabular-nums">{open}</span>}
+      <button type="button" onClick={openPanel} aria-label={label} title={label}>
+        <span className="relative inline-flex" aria-hidden="true">
+          <Icon name="ListTodo" className="size-4" />
+          {status ? <span className={cn("absolute -right-0.5 -top-0.5 size-2 rounded-full ring-1 ring-background", status.fill)} /> : null}
+        </span>
+        {!isCompactViewport ? <span>{PANEL_TITLE}</span> : null}
+        {!isCompactViewport && open > 0 ? <span className="tabular-nums">{open}</span> : null}
+      </button>
     </Button>
   );
 }
