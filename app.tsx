@@ -7,6 +7,7 @@
 // The panel is read-only by design: the user answers in chat by id ("Q3
 // clerk") and the agent closes the item.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { MouseEvent } from "react";
 import { definePluginApp, useBbNavigate, useRealtime, useRpc } from "@get-bb/plugin-sdk/app";
 import type { PluginThreadHeaderActionProps, PluginThreadPanelProps } from "@get-bb/plugin-sdk/app";
 import { boardSections, type Item } from "./board";
@@ -112,6 +113,15 @@ function WorkItem({ item }: { item: Item }) {
   );
 }
 
+function toggleSectionFromBody(event: MouseEvent<HTMLDetailsElement>) {
+  const { currentTarget: section, target } = event;
+  // The headings and nested Context disclosure keep their native click behavior.
+  if (!(target instanceof Element) || target.closest("summary") || target.closest("details") !== section) return;
+  const selection = section.ownerDocument.getSelection();
+  if (selection && !selection.isCollapsed && selection.containsNode(section, true)) return;
+  section.open = !section.open;
+}
+
 function BoardPanel({ threadId }: PluginThreadPanelProps) {
   const { board, error } = useBoard(threadId);
   const sections = useMemo(() => (board === null ? [] : boardSections(board)), [board]);
@@ -141,12 +151,17 @@ function BoardPanel({ threadId }: PluginThreadPanelProps) {
     <div key={threadId} className="flex min-w-0 flex-col gap-3">
       {updated !== null ? <p className="text-xs text-muted-foreground">Updated {updated}</p> : null}
       {sections.map(({ title, items, initiallyOpen }) => (
-        <details key={title} open={initiallyOpen} className="group rounded-md border border-border">
+        <details
+          key={title}
+          open={initiallyOpen}
+          onClick={toggleSectionFromBody}
+          className="group cursor-pointer rounded-md border border-border"
+        >
           <summary className="flex min-h-10 cursor-pointer list-none items-center gap-2 rounded-md px-3 py-2 text-sm font-medium hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
             <Icon name="ChevronRight" aria-hidden="true" className="size-4 shrink-0 text-muted-foreground group-open:rotate-90" />
             {title} <span className="text-xs tabular-nums text-muted-foreground">({items.length})</span>
           </summary>
-          <ul className="space-y-2 border-t border-border px-3 py-2 text-sm [overflow-wrap:anywhere]">
+          <ul className="select-text space-y-2 border-t border-border px-3 py-2 text-sm [overflow-wrap:anywhere]">
             {items.map((item) => item.kind === "question"
               ? <QuestionItem key={item.id} item={item} />
               : <WorkItem key={item.id} item={item} />)}
