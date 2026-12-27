@@ -1,8 +1,7 @@
 // bb-plugin-side-board — frontend.
 //
 // Two surfaces over one board:
-//   - a thread side-panel tab rendering the board as Markdown (board.ts
-//     renderMarkdown): Questions, Bugs, Todos, open first
+//   - a thread side-panel tab with collapsible questions, todos and bugs
 //   - a thread-header badge with the open count, which opens the panel by
 //     itself when a new item lands
 // The panel is read-only by design: the user answers in chat by id ("Q3
@@ -10,7 +9,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { definePluginApp, Markdown, useBbNavigate, useRealtime, useRpc } from "@get-bb/plugin-sdk/app";
 import type { PluginThreadHeaderActionProps, PluginThreadPanelProps } from "@get-bb/plugin-sdk/app";
-import { renderMarkdown } from "./board";
+import { renderSections } from "./board";
 import type { Board, rpcContract } from "./server";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
@@ -62,10 +61,7 @@ function formatTime(iso: string | null): string | null {
 
 function BoardPanel({ threadId }: PluginThreadPanelProps) {
   const { board, error } = useBoard(threadId);
-  const markdown = useMemo(
-    () => (board === null ? "" : renderMarkdown(board, formatTime(board.touchedAt))),
-    [board],
-  );
+  const sections = useMemo(() => (board === null ? [] : renderSections(board)), [board]);
   if (error !== null) {
     return (
       <p role="alert" className="text-sm text-destructive">
@@ -87,9 +83,21 @@ function BoardPanel({ threadId }: PluginThreadPanelProps) {
     );
   }
   const openQuestions = board.items.some((item) => item.kind === "question" && item.status === "open");
+  const updated = formatTime(board.touchedAt);
   return (
-    <div className="flex min-w-0 flex-col gap-3">
-      <Markdown content={markdown} />
+    <div key={threadId} className="flex min-w-0 flex-col gap-3">
+      {updated !== null ? <p className="text-xs text-muted-foreground">Updated {updated}</p> : null}
+      {sections.map(({ title, count, initiallyOpen, markdown }) => (
+        <details key={title} open={initiallyOpen} className="group rounded-md border border-border">
+          <summary className="flex min-h-10 cursor-pointer list-none items-center gap-2 rounded-md px-3 py-2 text-sm font-medium hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
+            <Icon name="ChevronRight" aria-hidden="true" className="size-4 shrink-0 text-muted-foreground group-open:rotate-90" />
+            {title} <span className="text-xs tabular-nums text-muted-foreground">({count})</span>
+          </summary>
+          <div className="border-t border-border px-3 py-2">
+            <Markdown content={markdown} />
+          </div>
+        </details>
+      ))}
       {openQuestions ? (
         <p className="border-t border-border pt-3 text-xs text-muted-foreground">
           Answer in chat by id, e.g. <code>Q2 soft, Q3 clerk</code>, or <code>go</code> to take every

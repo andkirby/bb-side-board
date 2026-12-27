@@ -1,6 +1,4 @@
-// Pure board logic: the data model, id allocation, open/close, the text the
-// agent sees, and the idle-time heuristics. No bb imports, so it is unit-testable
-// and server.ts stays wiring only.
+// Pure board logic: the data model, id allocation, open/close, and display text.
 import { z } from "zod";
 
 export const KINDS = ["question", "bug", "todo"] as const;
@@ -159,85 +157,20 @@ export function formatBoard(board: Board, includeDone: boolean): string {
   return lines.join("\n");
 }
 
-/** Lines of prose outside code fences and quotes, where the heuristics look. */
-function proseLines(text: string): string[] {
-  let fenced = false;
-  const lines: string[] = [];
-  for (const line of text.split("\n")) {
-    if (/^\s*(```|~~~)/.test(line)) {
-      fenced = !fenced;
-      continue;
-    }
-    if (!fenced && !/^\s*>/.test(line)) lines.push(line);
-  }
-  return lines;
-}
-
-const QUESTION = /\?\s*\**\s*$/;
-const BUG_OR_TODO = /\b(bug|broken|regression|todo|follow[- ]?up|deferred|out of scope|separately)\b/i;
-const DONE = /\b(fixed|done|completed|resolved|implemented|shipped|finished)\b/i;
-/** A reply that only mentions board ids it just handled is not a miss. */
-const BOARD_ID = /\b[QBT]\d+\b/;
-
-export type Miss = { unboarded: boolean; unclosed: boolean };
-
-/**
- * Did the last reply raise or finish something the board did not record?
- * Deliberately conservative: a false nudge costs a turn, a missed one only
- * costs a stale panel.
- */
-export function detectMiss(lastAssistantText: string, board: Board, touchedThisTurn: boolean): Miss {
-  if (touchedThisTurn) return { unboarded: false, unclosed: false };
-  const lines = proseLines(lastAssistantText).filter((line) => !BOARD_ID.test(line));
-  const raises = lines.some((line) => QUESTION.test(line) || BUG_OR_TODO.test(line));
-  const hasOpen = board.items.some((item) => item.status === "open" && item.kind !== "question");
-  const finishes = hasOpen && lines.some((line) => DONE.test(line));
-  return { unboarded: raises, unclosed: finishes };
-}
-
-export function nudgeText(miss: Miss): string {
-  const asks: string[] = [];
-  if (miss.unboarded) {
-    asks.push(
-      "Your last reply asked a question or mentioned a bug or deferred work, but nothing was added to the side board. Add each one with `board_add`.",
-    );
-  }
-  if (miss.unclosed) {
-    asks.push("Your last reply finished work that is still open on the board. Close it with `board_close`.");
-  }
-  asks.push(
-    "If nothing needs recording, reply only `board: nothing to record`. Do not repeat your previous answer.",
-  );
-  return `[side-board] ${asks.join(" ")}`;
-}
-
 // ── Panel rendering ──────────────────────────────────────────────────────────
-// The panel shows the board as Markdown in the shape of the original
-// questions/board.md: state-marked headings, one shields badge per question,
-// context collapsed under the question, Recommend/Alt lines, and bug and todo
-// lists that strike through when closed.
-
-const BADGE = {
-  blocking: "![blocking](https://img.shields.io/badge/blocking-e5484d?style=flat-square)",
-  open: "![open](https://img.shields.io/badge/open-f5a524?style=flat-square)",
-  answered: "![answered](https://img.shields.io/badge/answered-30a46c?style=flat-square)",
-};
+// Item bodies use Markdown. The panel renders the disclosure controls.
 
 /** Agent text goes into Markdown; keep it from opening raw HTML. */
 function inline(text: string): string {
   return text.replace(/</g, "&lt;").replace(/\n+/g, " ");
 }
 
-function plural(count: number, word: string): string {
-  return `\`${count} ${word}${count === 1 ? "" : "s"}\``;
-}
-
 function questionBlock(item: Item): string {
   const done = item.status === "done";
   const marker = done ? "✅" : item.blocking ? "⬜🔒" : "⬜";
   const heading = item.label === null ? item.id : `${item.id} · ${inline(item.label)}`;
-  const badge = done ? BADGE.answered : item.blocking ? BADGE.blocking : BADGE.open;
-  const lines = [`### ${marker} ${heading}`, "", `${badge} **${inline(item.title)}**`, ""];
+  const badge = done ? "Answered" : item.blocking ? "Blocking" : "Open";
+  const lines = [`### ${marker} ${heading}`, "", `\`${badge}\` **${inline(item.title)}**`, ""];
   if (done) {
     lines.push(`🟢 **Answered: ${inline(item.resolution ?? "")}**`, "");
     return lines.join("\n");
@@ -265,36 +198,30 @@ function todoLine(item: Item): string {
     : `- ☐ **${item.id}** ${inline(item.title)}${estimate}`;
 }
 
-/** `updated` is a display time chosen by the caller (the panel's locale). */
-export function renderMarkdown(board: Board, updated: string | null): string {
-  const c = counts(board);
-  const header = [`\`${c.questions} open\``, plural(c.bugs, "bug"), plural(c.todos, "todo")];
-  if (updated !== null) header.push(`updated ${updated}`);
-  const out = [header.join(" · "), ""];
-
-  // Everything open comes first — questions, then todos, then bugs — newest
-  // first within each. Everything closed folds into one block at the bottom.
+export function renderSections(board: Board) {
   const newestFirst = (kind: Kind, status: Item["status"]) =>
     board.items.filter((item) => item.kind === kind && item.status === status).reverse();
 
-  const openQuestions = newestFirst("question", "open");
-  const openTodos = newestFirst("todo", "open");
-  const openBugs = newestFirst("bug", "open");
-  if (openQuestions.length > 0) out.push("## Questions", "", ...openQuestions.map(questionBlock));
-  if (openTodos.length > 0) out.push("## Todos", "", ...openTodos.map(todoLine), "");
-  if (openBugs.length > 0) out.push("## Bugs", "", ...openBugs.map(bugLine), "");
+  const questions = newestFirst("question", "open").map(questionBlock);
+  const todos = newestFirst("todo", "open").map(todoLine);
+  const bugs = newestFirst("bug", "open").map(bugLine);
+  const closed = [
+    ...newestFirst("question", "done").map(questionBlock),
+    ...newestFirst("todo", "done").map(todoLine),
+    ...newestFirst("bug", "done").map(bugLine),
+  ];
 
-  const closedQuestions = newestFirst("question", "done");
-  const closedTodos = newestFirst("todo", "done");
-  const closedBugs = newestFirst("bug", "done");
-  const closed = closedQuestions.length + closedTodos.length + closedBugs.length;
-  if (closed > 0) {
-    const nothingOpen = openQuestions.length + openTodos.length + openBugs.length === 0;
-    out.push(`<details${nothingOpen ? " open" : ""}><summary>✅ Closed (${closed})</summary>`, "");
-    out.push(...closedQuestions.map(questionBlock));
-    if (closedTodos.length > 0) out.push(...closedTodos.map(todoLine), "");
-    if (closedBugs.length > 0) out.push(...closedBugs.map(bugLine), "");
-    out.push("</details>", "");
-  }
-  return out.join("\n").trimEnd() + "\n";
+  return [
+    { title: "Questions", items: questions, initiallyOpen: true },
+    { title: "Todos", items: todos, initiallyOpen: true },
+    { title: "Bugs", items: bugs, initiallyOpen: true },
+    { title: "Closed", items: closed, initiallyOpen: closed.length === board.items.length },
+  ]
+    .filter(({ items }) => items.length > 0)
+    .map(({ title, items, initiallyOpen }) => ({
+      title,
+      count: items.length,
+      initiallyOpen,
+      markdown: items.join("\n").trimEnd() + "\n",
+    }));
 }

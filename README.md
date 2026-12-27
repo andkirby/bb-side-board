@@ -9,7 +9,8 @@ recommendation and alternatives. Answer in chat with `Q2 postgres`, or `go` to a
 recommendation. The agent closes each question as soon as it is answered.
 
 The same panel collects the bugs an agent noticed but was not asked to fix (`B1`) and the work it
-deferred (`T1`). Open items come first; closed ones fold away with their resolution.
+deferred (`T1`). Each section can collapse independently, with its item count visible in the header.
+Open items come first, and the Closed section collects answered questions and finished work.
 
 ![Side board panel: open questions with recommendations, todos and bugs, closed items folded](docs/side-board-panel.png)
 
@@ -51,7 +52,7 @@ releases.
 
 | Key | Default | |
 | --- | --- | --- |
-| `nudge` | `true` | Remind an agent that asked a question, mentioned a bug or deferred work, or finished open work, without updating the board. One reminder per turn at most. |
+| `nudge` | `true` | Remind an agent that asked a new question or reported a named open bug or todo as finished without updating the board. At most one reminder per turn and three per thread in ten minutes. |
 
 `bb plugin config side-board set nudge false`
 
@@ -67,8 +68,10 @@ bb plugin install path:$PWD   # then: bb plugin dev
 
 | File | Role |
 | --- | --- |
-| `board.ts` | data model, id allocation, close, idle heuristics. Pure, unit-tested |
-| `server.ts` | tools, contributed instructions, safety net, RPC + realtime |
+| `board.ts` | data model, id allocation, close, panel content |
+| `server.ts` | tools, contributed instructions, RPC + realtime |
+| `reminder-rules.ts` | question and completion detection |
+| `reminders.ts` | turn verification and reminder delivery |
 | `app.tsx` | side-panel tab and header badge |
 | `skills/side-board/SKILL.md` | the agent-facing contract |
 

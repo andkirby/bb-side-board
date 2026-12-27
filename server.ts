@@ -15,14 +15,13 @@ import {
   closeItems,
   closeSchema,
   counts,
-  detectMiss,
   emptyBoard,
   formatBoard,
   formatItem,
   newItemSchema,
-  nudgeText,
   type Board,
 } from "./board";
+import { registerReminders } from "./reminders";
 
 export type { Board, Item } from "./board";
 
@@ -54,7 +53,7 @@ export default async function plugin(bb: BbPluginApi) {
       type: "boolean",
       label: "Nudge agents that forget the board",
       description:
-        "After a reply that asks a question, mentions a bug or deferred work, or finishes open work without updating the board, send the agent one short reminder.",
+        "Remind an agent that asked a new question or reported a named open bug or todo as finished without updating the board.",
       default: true,
     },
   });
@@ -141,15 +140,7 @@ export default async function plugin(bb: BbPluginApi) {
     return summary === undefined ? RULES : `${RULES}\n\nOpen right now: ${summary}. Run \`board_list\` for ids.`;
   });
 
-  // ── Safety net ────────────────────────────────────────────────────────────
-  // turnStartedAt: when the current turn began, so "touched this turn" means
-  // touchedAt >= turnStartedAt. nudged: the turn now ending was our own
-  // reminder, which never earns a second one.
-  const turnStartedAt = new Map<string, string>();
-  const nudged = new Set<string>();
-
   bb.events.on("thread.active", async ({ thread }) => {
-    turnStartedAt.set(thread.id, new Date().toISOString());
     const c = counts(await readBoard(thread.id));
     const parts = [
       c.questions > 0 ? `${c.questions} question${c.questions === 1 ? "" : "s"}${c.blocking > 0 ? ` (${c.blocking} blocking)` : ""}` : null,
@@ -160,29 +151,7 @@ export default async function plugin(bb: BbPluginApi) {
     else openSummary.set(thread.id, parts.join(", "));
   });
 
-  bb.events.on("thread.idle", async ({ thread, lastAssistantText }) => {
-    const startedAt = turnStartedAt.get(thread.id);
-    turnStartedAt.delete(thread.id);
-    if (nudged.delete(thread.id)) return;
-    // No start time means the plugin loaded mid-turn; it cannot tell what the
-    // turn touched, so it stays quiet.
-    if (!nudge || startedAt === undefined || lastAssistantText === null) return;
-    const board = await readBoard(thread.id);
-    const touched = board.touchedAt !== null && board.touchedAt >= startedAt;
-    const miss = detectMiss(lastAssistantText, board, touched);
-    if (!miss.unboarded && !miss.unclosed) return;
-    nudged.add(thread.id);
-    try {
-      await bb.sdk.threads.send({
-        threadId: thread.id,
-        mode: "auto",
-        input: [{ type: "text", text: nudgeText(miss), mentions: [] }],
-      });
-    } catch (cause) {
-      nudged.delete(thread.id);
-      bb.log.warn(`nudge failed for ${thread.id}: ${String(cause)}`);
-    }
-  });
+  if (nudge) registerReminders(bb, readBoard);
 
   bb.events.on("thread.deleted", async ({ thread }) => {
     await bb.storage.kv.delete(key(thread.id));

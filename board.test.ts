@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addItems, closeItems, closeSchema, detectMiss, emptyBoard, formatBoard, renderMarkdown } from "./board";
+import { addItems, closeItems, closeSchema, emptyBoard, formatBoard, renderSections } from "./board";
 
 const NOW = "2026-10-26T12:00:00.000Z";
 
@@ -43,34 +43,8 @@ describe("closeItems", () => {
   });
 });
 
-describe("detectMiss", () => {
-  const withTodo = addItems(emptyBoard(), [{ kind: "todo", title: "Write docs" }], NOW).board;
-
-  it("flags a question that never reached the board", () => {
-    expect(detectMiss("Should I use Clerk or Lucia?", emptyBoard(), false).unboarded).toBe(true);
-  });
-
-  it("ignores replies that already reference board ids", () => {
-    expect(detectMiss("Q1 · Clerk or Lucia?", emptyBoard(), false).unboarded).toBe(false);
-  });
-
-  it("ignores questions inside code blocks and quotes", () => {
-    const text = "Done reading.\n```ts\nconst a = b ? c : d?\n```\n> was it ok?";
-    expect(detectMiss(text, emptyBoard(), false).unboarded).toBe(false);
-  });
-
-  it("flags finished work while board items stay open", () => {
-    expect(detectMiss("The docs are written and done.", withTodo, false).unclosed).toBe(true);
-    expect(detectMiss("The docs are written and done.", emptyBoard(), false).unclosed).toBe(false);
-  });
-
-  it("stays quiet when the board was touched this turn", () => {
-    expect(detectMiss("Clerk or Lucia?", withTodo, true)).toEqual({ unboarded: false, unclosed: false });
-  });
-});
-
-describe("renderMarkdown", () => {
-  it("renders the original board shape: marked headings, badges, struck closes", () => {
+describe("renderSections", () => {
+  it("groups open items into their own disclosures and puts closed items last", () => {
     let { board } = addItems(
       emptyBoard(),
       [
@@ -82,23 +56,35 @@ describe("renderMarkdown", () => {
       NOW,
     );
     board = closeItems(board, [closeSchema.parse({ id: "Q2", resolution: "Postgres" })], NOW).board;
-    const md = renderMarkdown(board, "14:32");
-    expect(md).toContain("`1 open` · `1 bug` · `1 todo` · updated 14:32");
-    expect(md).toContain("### ⬜🔒 Q1 · Auth provider");
-    expect(md).toContain("blocking-e5484d");
-    expect(md).toContain("<details><summary>why this came up · context</summary>");
-    expect(md).toContain("- 🟢 **Recommend:** Clerk");
-    expect(md).toContain("<summary>✅ Closed (1)</summary>");
-    expect(md).toContain("🟢 **Answered: Postgres**");
-    expect(md).toContain("- 🔴 **B1** 500 on second click — `src/cb.ts:31`");
-    expect(md).toContain("- ☐ **T1** Backfill deleted_at · ~10 min");
-    // Open questions, then open todos, then open bugs, then the closed block.
-    const order = ["### ⬜🔒 Q1", "## Todos", "## Bugs", "✅ Closed", "### ✅ Q2"].map((part) => md.indexOf(part));
-    expect(order).toEqual([...order].sort((x, y) => x - y));
+    const sections = renderSections(board);
+    expect(sections.map(({ title, count, initiallyOpen }) => [title, count, initiallyOpen])).toEqual([
+      ["Questions", 1, true],
+      ["Todos", 1, true],
+      ["Bugs", 1, true],
+      ["Closed", 1, false],
+    ]);
+    const [questions, todos, bugs, closed] = sections;
+    expect(questions.markdown).toContain("### ⬜🔒 Q1 · Auth provider");
+    expect(questions.markdown).toContain("`Blocking` **Clerk or Lucia?**");
+    expect(questions.markdown).toContain("<details><summary>why this came up · context</summary>");
+    expect(questions.markdown).toContain("- 🟢 **Recommend:** Clerk");
+    expect(closed.markdown).toContain("`Answered` **Postgres or SQLite?**");
+    expect(closed.markdown).toContain("🟢 **Answered: Postgres**");
+    expect(bugs.markdown).toContain("- 🔴 **B1** 500 on second click — `src/cb.ts:31`");
+    expect(todos.markdown).toContain("- ☐ **T1** Backfill deleted_at · ~10 min");
+  });
+
+  it("opens Closed by default when it is the only section", () => {
+    const { board } = addItems(emptyBoard(), [{ kind: "question", title: "Ready?" }], NOW);
+    expect(renderSections(board)[0].markdown).toContain("`Open` **Ready?**");
+    const closed = closeItems(board, [{ id: "Q1", resolution: "Yes" }], NOW).board;
+    expect(renderSections(closed)).toEqual([
+      expect.objectContaining({ title: "Closed", count: 1, initiallyOpen: true }),
+    ]);
   });
 
   it("keeps agent text from opening raw HTML", () => {
     const { board } = addItems(emptyBoard(), [{ kind: "bug", title: "<script>x</script>" }], NOW);
-    expect(renderMarkdown(board, null)).not.toContain("<script>");
+    expect(renderSections(board)[0].markdown).not.toContain("<script>");
   });
 });

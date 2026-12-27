@@ -2,7 +2,7 @@ Your agent's open questions, the bugs it noticed and the work it deferred stop s
 
 ## What you get
 
-- A **Side board** tab in every thread's side panel, with Questions, Bugs and Todos sections. Open items come first, and closed ones stay visible, struck through, with their resolution.
+- A **Side board** tab in every thread's side panel. Questions, Todos, Bugs, and Closed can each collapse, with their item counts always visible.
 - Ids that are easy to answer: reply `Q3 clerk` in chat, or `go` to accept every recommendation.
 - A header badge with the open count. It opens the panel when the agent adds something new.
 
@@ -10,7 +10,7 @@ Your agent's open questions, the bugs it noticed and the work it deferred stop s
 
 The plugin gives every agent three tools, `board_add`, `board_close` and `board_list`, plus standing instructions to call them whenever it asks you something, notices a bug or defers work, and to close items in the same turn they are resolved. It works the same in Claude Code, Codex and other bb providers. You don't need to set anything up per thread.
 
-A safety net watches each reply. If an agent asked a question or finished work without updating the board, it gets one short reminder. You can turn this off in the plugin settings.
+A safety net sends a short reminder when an agent asks a new question or reports a named open bug or todo as finished without updating the board. You can turn it off in the plugin settings.
 
 ## Requirements
 
