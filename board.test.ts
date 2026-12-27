@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { addItems, closeItems, closeSchema, emptyBoard, formatBoard, renderSections } from "./board";
+import { addItems, boardSections, closeItems, closeSchema, emptyBoard, formatBoard } from "./board";
 
 const NOW = "2026-10-26T12:00:00.000Z";
 
@@ -43,7 +43,7 @@ describe("closeItems", () => {
   });
 });
 
-describe("renderSections", () => {
+describe("boardSections", () => {
   it("groups open items into their own disclosures and puts closed items last", () => {
     let { board } = addItems(
       emptyBoard(),
@@ -56,35 +56,28 @@ describe("renderSections", () => {
       NOW,
     );
     board = closeItems(board, [closeSchema.parse({ id: "Q2", resolution: "Postgres" })], NOW).board;
-    const sections = renderSections(board);
-    expect(sections.map(({ title, count, initiallyOpen }) => [title, count, initiallyOpen])).toEqual([
-      ["Questions", 1, true],
-      ["Todos", 1, true],
-      ["Bugs", 1, true],
-      ["Closed", 1, false],
+    const sections = boardSections(board);
+    expect(sections.map(({ title, items, initiallyOpen }) => [title, items.map((item) => item.id), initiallyOpen])).toEqual([
+      ["Questions", ["Q1"], true],
+      ["Todos", ["T1"], true],
+      ["Bugs", ["B1"], true],
+      ["Closed", ["Q2"], false],
     ]);
-    const [questions, todos, bugs, closed] = sections;
-    expect(questions.markdown).toContain("### ⬜🔒 Q1 · Auth provider");
-    expect(questions.markdown).toContain("`Blocking` **Clerk or Lucia?**");
-    expect(questions.markdown).toContain("<details><summary>why this came up · context</summary>");
-    expect(questions.markdown).toContain("- 🟢 **Recommend:** Clerk");
-    expect(closed.markdown).toContain("`Answered` **Postgres or SQLite?**");
-    expect(closed.markdown).toContain("🟢 **Answered: Postgres**");
-    expect(bugs.markdown).toContain("- 🔴 **B1** 500 on second click — `src/cb.ts:31`");
-    expect(todos.markdown).toContain("- ☐ **T1** Backfill deleted_at · ~10 min");
+    expect(sections[0].items[0]).toMatchObject({
+      label: "Auth provider",
+      detail: "Gating /dashboard.",
+      recommendation: "Clerk",
+      alternatives: ["Lucia — no lock-in"],
+      blocking: true,
+    });
+    expect(sections[3].items[0].resolution).toBe("Postgres");
   });
 
   it("opens Closed by default when it is the only section", () => {
     const { board } = addItems(emptyBoard(), [{ kind: "question", title: "Ready?" }], NOW);
-    expect(renderSections(board)[0].markdown).toContain("`Open` **Ready?**");
     const closed = closeItems(board, [{ id: "Q1", resolution: "Yes" }], NOW).board;
-    expect(renderSections(closed)).toEqual([
-      expect.objectContaining({ title: "Closed", count: 1, initiallyOpen: true }),
+    expect(boardSections(closed)).toEqual([
+      { title: "Closed", items: closed.items, initiallyOpen: true },
     ]);
-  });
-
-  it("keeps agent text from opening raw HTML", () => {
-    const { board } = addItems(emptyBoard(), [{ kind: "bug", title: "<script>x</script>" }], NOW);
-    expect(renderSections(board)[0].markdown).not.toContain("<script>");
   });
 });

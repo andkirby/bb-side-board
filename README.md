@@ -11,6 +11,7 @@ recommendation. The agent closes each question as soon as it is answered.
 The same panel collects the bugs an agent noticed but was not asked to fix (`B1`) and the work it
 deferred (`T1`). Each section can collapse independently, with its item count visible in the header.
 Open items come first, and the Closed section collects answered questions and finished work.
+Board fields and status labels render as text, so opening the panel does not load external images from them.
 
 ![Side board panel: open questions with recommendations, todos and bugs, closed items folded](docs/side-board-panel.png)
 

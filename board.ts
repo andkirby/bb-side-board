@@ -157,71 +157,20 @@ export function formatBoard(board: Board, includeDone: boolean): string {
   return lines.join("\n");
 }
 
-// ── Panel rendering ──────────────────────────────────────────────────────────
-// Item bodies use Markdown. The panel renders the disclosure controls.
-
-/** Agent text goes into Markdown; keep it from opening raw HTML. */
-function inline(text: string): string {
-  return text.replace(/</g, "&lt;").replace(/\n+/g, " ");
-}
-
-function questionBlock(item: Item): string {
-  const done = item.status === "done";
-  const marker = done ? "✅" : item.blocking ? "⬜🔒" : "⬜";
-  const heading = item.label === null ? item.id : `${item.id} · ${inline(item.label)}`;
-  const badge = done ? "Answered" : item.blocking ? "Blocking" : "Open";
-  const lines = [`### ${marker} ${heading}`, "", `\`${badge}\` **${inline(item.title)}**`, ""];
-  if (done) {
-    lines.push(`🟢 **Answered: ${inline(item.resolution ?? "")}**`, "");
-    return lines.join("\n");
-  }
-  if (item.detail !== null) {
-    lines.push("<details><summary>why this came up · context</summary>", "", inline(item.detail), "", "</details>", "");
-  }
-  if (item.recommendation !== null) lines.push(`- 🟢 **Recommend:** ${inline(item.recommendation)}`);
-  for (const alternative of item.alternatives) lines.push(`- Alt: ${inline(alternative)}`);
-  if (item.recommendation !== null || item.alternatives.length > 0) lines.push("");
-  return lines.join("\n");
-}
-
-function bugLine(item: Item): string {
-  const where = item.location === null ? "" : ` — \`${item.location.replace(/`/g, "")}\``;
-  return item.status === "done"
-    ? `- 🟢 ~~**${item.id}** ${inline(item.title)}~~ ${inline(item.resolution ?? "")}`
-    : `- 🔴 **${item.id}** ${inline(item.title)}${where}`;
-}
-
-function todoLine(item: Item): string {
-  const estimate = item.estimate === null ? "" : ` · ${inline(item.estimate)}`;
-  return item.status === "done"
-    ? `- ☑ ~~**${item.id}** ${inline(item.title)}~~`
-    : `- ☐ **${item.id}** ${inline(item.title)}${estimate}`;
-}
-
-export function renderSections(board: Board) {
+export function boardSections(board: Board) {
   const newestFirst = (kind: Kind, status: Item["status"]) =>
     board.items.filter((item) => item.kind === kind && item.status === status).reverse();
 
-  const questions = newestFirst("question", "open").map(questionBlock);
-  const todos = newestFirst("todo", "open").map(todoLine);
-  const bugs = newestFirst("bug", "open").map(bugLine);
   const closed = [
-    ...newestFirst("question", "done").map(questionBlock),
-    ...newestFirst("todo", "done").map(todoLine),
-    ...newestFirst("bug", "done").map(bugLine),
+    ...newestFirst("question", "done"),
+    ...newestFirst("todo", "done"),
+    ...newestFirst("bug", "done"),
   ];
 
   return [
-    { title: "Questions", items: questions, initiallyOpen: true },
-    { title: "Todos", items: todos, initiallyOpen: true },
-    { title: "Bugs", items: bugs, initiallyOpen: true },
+    { title: "Questions", items: newestFirst("question", "open"), initiallyOpen: true },
+    { title: "Todos", items: newestFirst("todo", "open"), initiallyOpen: true },
+    { title: "Bugs", items: newestFirst("bug", "open"), initiallyOpen: true },
     { title: "Closed", items: closed, initiallyOpen: closed.length === board.items.length },
-  ]
-    .filter(({ items }) => items.length > 0)
-    .map(({ title, items, initiallyOpen }) => ({
-      title,
-      count: items.length,
-      initiallyOpen,
-      markdown: items.join("\n").trimEnd() + "\n",
-    }));
+  ].filter(({ items }) => items.length > 0);
 }

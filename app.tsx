@@ -7,9 +7,9 @@
 // The panel is read-only by design: the user answers in chat by id ("Q3
 // clerk") and the agent closes the item.
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { definePluginApp, Markdown, useBbNavigate, useRealtime, useRpc } from "@get-bb/plugin-sdk/app";
+import { definePluginApp, useBbNavigate, useRealtime, useRpc } from "@get-bb/plugin-sdk/app";
 import type { PluginThreadHeaderActionProps, PluginThreadPanelProps } from "@get-bb/plugin-sdk/app";
-import { renderSections } from "./board";
+import { boardSections, type Item } from "./board";
 import type { Board, rpcContract } from "./server";
 import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
@@ -59,9 +59,62 @@ function formatTime(iso: string | null): string | null {
   return when.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" });
 }
 
+// Render board fields as text nodes so item content cannot create subresources.
+function QuestionItem({ item }: { item: Item }) {
+  const done = item.status === "done";
+  const status = done ? "Answered" : item.blocking ? "Blocking" : "Open";
+  return (
+    <li className="space-y-1.5">
+      <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
+        <h3 className="text-xs font-semibold">
+          {item.id}{item.label ? ` · ${item.label}` : ""}
+        </h3>
+        <span className={cn("rounded bg-muted px-1.5 py-0.5 text-xs", item.blocking && !done && "text-destructive")}>
+          {status}
+        </span>
+      </div>
+      <p className="font-medium">{item.title}</p>
+      {done ? (
+        <p><strong>Answer:</strong> {item.resolution}</p>
+      ) : (
+        <>
+          {item.detail ? (
+            <details className="text-muted-foreground">
+              <summary className="cursor-pointer text-xs">Context</summary>
+              <p className="mt-1 whitespace-pre-wrap">{item.detail}</p>
+            </details>
+          ) : null}
+          {item.recommendation ? <p><strong>Recommend:</strong> {item.recommendation}</p> : null}
+          {item.alternatives.length > 0 ? (
+            <ul className="list-disc space-y-0.5 pl-5 text-muted-foreground">
+              {item.alternatives.map((alternative, index) => <li key={index}>{alternative}</li>)}
+            </ul>
+          ) : null}
+        </>
+      )}
+    </li>
+  );
+}
+
+function WorkItem({ item }: { item: Item }) {
+  const done = item.status === "done";
+  const marker = item.kind === "bug" ? (done ? "🟢" : "🔴") : (done ? "☑" : "☐");
+  return (
+    <li>
+      <span aria-hidden="true">{marker} </span>
+      <span className={cn(done && "line-through text-muted-foreground")}>
+        <strong>{item.id}</strong> {item.title}
+      </span>
+      {done && item.kind === "bug" && item.resolution ? <> {item.resolution}</> : null}
+      {!done && item.location ? <> · <code>{item.location}</code></> : null}
+      {!done && item.estimate ? <> · {item.estimate}</> : null}
+    </li>
+  );
+}
+
 function BoardPanel({ threadId }: PluginThreadPanelProps) {
   const { board, error } = useBoard(threadId);
-  const sections = useMemo(() => (board === null ? [] : renderSections(board)), [board]);
+  const sections = useMemo(() => (board === null ? [] : boardSections(board)), [board]);
   if (error !== null) {
     return (
       <p role="alert" className="text-sm text-destructive">
@@ -87,15 +140,17 @@ function BoardPanel({ threadId }: PluginThreadPanelProps) {
   return (
     <div key={threadId} className="flex min-w-0 flex-col gap-3">
       {updated !== null ? <p className="text-xs text-muted-foreground">Updated {updated}</p> : null}
-      {sections.map(({ title, count, initiallyOpen, markdown }) => (
+      {sections.map(({ title, items, initiallyOpen }) => (
         <details key={title} open={initiallyOpen} className="group rounded-md border border-border">
           <summary className="flex min-h-10 cursor-pointer list-none items-center gap-2 rounded-md px-3 py-2 text-sm font-medium hover:bg-muted/50 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-inset focus-visible:ring-ring [&::-webkit-details-marker]:hidden">
             <Icon name="ChevronRight" aria-hidden="true" className="size-4 shrink-0 text-muted-foreground group-open:rotate-90" />
-            {title} <span className="text-xs tabular-nums text-muted-foreground">({count})</span>
+            {title} <span className="text-xs tabular-nums text-muted-foreground">({items.length})</span>
           </summary>
-          <div className="border-t border-border px-3 py-2">
-            <Markdown content={markdown} />
-          </div>
+          <ul className="space-y-2 border-t border-border px-3 py-2 text-sm [overflow-wrap:anywhere]">
+            {items.map((item) => item.kind === "question"
+              ? <QuestionItem key={item.id} item={item} />
+              : <WorkItem key={item.id} item={item} />)}
+          </ul>
         </details>
       ))}
       {openQuestions ? (
